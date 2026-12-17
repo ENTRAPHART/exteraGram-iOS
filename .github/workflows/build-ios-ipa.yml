@@ -7,12 +7,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-device-build
+  group: ios-appearance-005
   cancel-in-progress: false
 
 jobs:
   iphone-archive:
-    if: github.event.repository.private == false && github.ref == 'refs/heads/master'
+    if: github.event.repository.private == false && github.ref == 'refs/heads/appearance/0.0.5-fixes'
     runs-on: xcode-27
     timeout-minutes: 330
     env:
@@ -384,30 +384,32 @@ jobs:
           # This is a public file-encryption certificate, NOT an Apple signing certificate.
           cat > "$RUNNER_TEMP/artifact-recipient.pem" <<'PEM'
           -----BEGIN CERTIFICATE-----
-          MIID2jCCAkICCQCqOBRCSNDYPzANBgkqhkiG9w0BAQsFADAvMS0wKwYDVQQDDCRl
-          eHRlcmFHcmFtIGxvY2FsIGFydGlmYWN0IGRlY3J5cHRpb24wHhcNMjYxMTI1MTg1
-          NjU3WhcNMzYxMTIyMTg1NjU3WjAvMS0wKwYDVQQDDCRleHRlcmFHcmFtIGxvY2Fs
-          IGFydGlmYWN0IGRlY3J5cHRpb24wggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGK
-          AoIBgQCvITArMaZ4160oBHJR/UqqRCvcy7yYCMsvBne+YgzHZ8wzmlXz0V4NlKuk
-          VsfO9TwmdzP5pypabHmYplls6ao1qLgsDo3g6+JGqL+FaMsoqNN9l/VXXOnMsZmF
-          hMMbXrplOdcP0efMkTp+y3aiKnEbVhNSZ4MkjIbuPZfPcFGC+wPllSKcaEaFu1xR
-          YIiYrZg1f9cOfW867N/+fxh9QWDtO3x9as9XSQF+WftuVDGL8dnDFst+ZMJu37TJ
-          C/R8kbvwbuDDaCq7LSs3es2Qlx0dbI5T6qFBWy8kd107JaVZh8127W6BCZNSN46x
-          XNZmStd1k4IH08eufC8it+PoT2jD0TS80OTr1GCr9+7BcRJxeZvLayYwsROVsZd7
-          wE9mEbRy1hmKSXHFEofBmCLhDdbmycg6tS3O6M3yUmhWQcm8/usJyk17ue2w1LOf
-          Q00ATqM2VxKAlU4W0zjneUmuSJzO0RBPaFbaIba3pUqTD4hCizJjhExa3co3SdWZ
-          CWEn0F0CAwEAATANBgkqhkiG9w0BAQsFAAOCAYEAkQ2pw1Y6yvzCR/Zt50Fj9Tuy
-          Ord7K6iDIFkTK/rUwZoXm6BWcH9kQinwx9/NkQKB1sYuzK0bT6+hw5VYxiFAQlo2
-          qVtCcTULJAq2dRLvSExgWbGsPSeHv8E5om1GRzh3cKtKNrtPlSD5oEVEEM/zVDXh
-          CD2ugBWE0SYIG26cZONTRdqE12OMYLVLoZuCU4exs4GRaarfrvoFarPlCHzOJtWB
-          Xi70xPr67TvFK7kQ0ARfYmWmoHoBdUBfqkZGpPFEZ/pCCNwhZqMCFX4HmPwJvK+K
-          Qxkh6+uUybUdlgfCu6PaHaRma+d6Xx7fjWRUwnhE5ei0qsL7zIb5gdpgLMr3c1XE
-          RJKfDwTNEYXrhE4J8du2ubF3vQTLBFZTOOfgs5f89oJ0vlPW52QYS1U+yv3I2Ngu
-          f8jg7pVwPRr3G3K65zuQHcMT/PLi1mp7Xvpp9CuSsk79mRT6fUywVYSTOAYT/NHR
-          y/WUnyaC9GM03YHrELIjWzn8muBsDYKWcINLuCR4
+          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
+          7V1LouDm+yDzPYs=
           -----END CERTIFICATE-----
           PEM
-          openssl x509 -in "$RUNNER_TEMP/artifact-recipient.pem" -noout -fingerprint -sha256 | grep -F '82:4A:0B:19:A1:E8:67:01:08:3B:C8:13:6E:58:8B:50:D5:84:CF:7A:7E:F1:4A:5B:E8:56:32:93:78:27:16:44'
+          openssl x509 -in "$RUNNER_TEMP/artifact-recipient.pem" -noout -fingerprint -sha256 | grep -F 'FC:92:D2:1A:D5:52:04:91:A2:F7:6D:BE:81:3A:08:EA:0D:C2:79:5E:00:97:65:C5:0C:78:4A:0C:5E:23:17:DC'
           ipa=bazel-bin/Telegram/Telegram.ipa
           output="$RUNNER_TEMP/exteragram-0.0.5-iphone.ipa.cms"
           openssl cms -encrypt -aes256 -binary -outform DER -in "$ipa" -out "$output" "$RUNNER_TEMP/artifact-recipient.pem"

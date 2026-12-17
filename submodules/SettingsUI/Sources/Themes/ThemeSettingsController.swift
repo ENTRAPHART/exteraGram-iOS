@@ -9,7 +9,6 @@ import TelegramUIPreferences
 import ItemListUI
 import PresentationDataUtils
 import AlertUI
-import PresentationDataUtils
 import MediaResources
 import WallpaperResources
 
@@ -473,7 +472,7 @@ private func themeSettingsControllerEntries(
     if showsBubbleModeSwitch {
         entries.append(.bubbleMode(presentationData.theme, strings.Appearance_BubbleMode, bubbleMode))
     }
-    entries.append(.autoNight(presentationData.theme, strings.Appearance_NightTheme, presentationThemeSettings.automaticThemeSwitchSetting.force, !presentationData.autoNightModeTriggered || presentationThemeSettings.automaticThemeSwitchSetting.force))
+    entries.append(.autoNight(presentationData.theme, strings.Appearance_NightTheme, presentationData.autoNightModeTriggered || presentationThemeSettings.automaticThemeSwitchSetting.force, !presentationData.autoNightModeTriggered || presentationThemeSettings.automaticThemeSwitchSetting.force))
     let autoNightMode: String
     switch presentationThemeSettings.automaticThemeSwitchSetting.trigger {
         case .system:
@@ -502,7 +501,10 @@ private func themeSettingsControllerEntries(
         }
     }
     entries.append(.textSize(presentationData.theme, strings.Appearance_TextSizeSetting, textSizeValue))
-    entries.append(.bubbleSettings(presentationData.theme, strings.Appearance_BubbleCornersSetting, ""))
+    if bubbleMode {
+        let radius = presentationThemeSettings.chatBubbleSettings.mainRadius
+        entries.append(.bubbleSettings(presentationData.theme, strings.Appearance_BubbleCornersSetting, "\(radius) pt"))
+    }
     entries.append(.powerSaving)
     entries.append(.stickersAndEmoji)
     
@@ -561,7 +563,9 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
     
     let availableAppIcons: Signal<[PresentationAppIcon], NoError> = .single(appIcons)
     let currentAppIconName = ValuePromise<String?>()
-    currentAppIconName.set(currentAppIcon?.name ?? "Blue")
+    currentAppIconName.set(currentAppIcon?.name ?? "BlueIcon")
+    var changingIcon = false
+    let pendingTheme = MetaDisposable()
     
     let cloudThemes = Promise<[TelegramTheme]>()
     let updatedCloudThemes = context.engine.themes.themes(accountManager: context.sharedContext.accountManager)
@@ -606,6 +610,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
     }, openAccentColorPicker: { themeReference, create in
         openAccentColorPickerImpl?(themeReference, create)
     }, toggleBubbleMode: { value in
+        pendingTheme.set(nil)
         let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
             var current = current
             current.chatBubbleSettings.bubbleMode = value
@@ -664,8 +669,22 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                 }
                 pushControllerImpl?(controller)
             } else {
-                currentAppIconName.set(icon.name)
-                context.sharedContext.applicationBindings.requestSetAlternateIconName(icon.isDefault ? nil : icon.name, { _ in
+                let bindings = context.sharedContext.applicationBindings
+                let requestedName: String? = icon.isDefault ? nil : icon.name
+                guard !changingIcon, bindings.getAlternateIconName() != requestedName else {
+                    return
+                }
+                changingIcon = true
+                bindings.requestSetAlternateIconName(requestedName, { success in
+                    Queue.mainQueue().async {
+                        changingIcon = false
+                        if success {
+                            currentAppIconName.set(icon.name)
+                        } else {
+                            let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
+                            presentControllerImpl?(textAlertController(context: context, title: strings.Appearance_AppIcon, text: strings.Login_UnknownError, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]), nil)
+                        }
+                    }
                 })
             }
         })
@@ -1310,7 +1329,9 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
             }
         }
         
-        let _ = (combineLatest(resolvedWallpaper, currentTheme)
+        pendingTheme.set((combineLatest(resolvedWallpaper, currentTheme)
+        |> take(1)
+        |> deliverOnMainQueue
         |> map { resolvedWallpaper, currentTheme -> Bool in
             var updatedTheme = theme
             var currentThemeBaseIndex: Int64?
@@ -1356,9 +1377,9 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
             }).start()
             
             return currentThemeBaseIndex != updatedThemeBaseIndex
-        } |> deliverOnMainQueue).start(next: { crossfadeAccentColors in
+        }).start(next: { crossfadeAccentColors in
             presentCrossfadeControllerImpl?((cloudTheme == nil || cloudTheme?.settings != nil) && !crossfadeAccentColors)
-        })
+        }))
     }
     openAccentColorPickerImpl = { [weak controller] themeReference, create in
         if let _ = controller?.navigationController?.viewControllers.first(where: { $0 is ThemeAccentColorController }) {

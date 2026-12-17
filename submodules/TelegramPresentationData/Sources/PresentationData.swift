@@ -451,11 +451,26 @@ public func currentPresentationDataAndSettings(accountManager: AccountManager<Te
 
 private var first = true
 
-private func roundTimeToDay(_ timestamp: Int32) -> Int32 {
-    let calendar = Calendar.current
-    let offset = 0
-    let components = calendar.dateComponents([.hour, .minute, .second], from: Date(timeIntervalSince1970: Double(timestamp + Int32(offset))))
-    return Int32(components.hour! * 60 * 60 + components.minute! * 60 + components.second!)
+private func localSeconds(_ date: Date) -> Int32 {
+    let parts = Calendar.current.dateComponents([.hour, .minute, .second], from: date)
+    let minutes = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    return Int32(minutes * 60 + (parts.second ?? 0))
+}
+
+public func nightScheduleContains(_ now: Int32, from start: Int32, to end: Int32) -> Bool {
+    if start > end {
+        return now >= start || now < end
+    }
+    return now >= start && now < end
+}
+
+public func localNightSchedule(latitude: Double, longitude: Double) -> (start: Int32, end: Int32)? {
+    guard (-90.0 ... 90.0).contains(latitude), (-180.0 ... 180.0).contains(longitude),
+          let calculator = EDSunriseSet(date: Date(), timezone: TimeZone.current, latitude: latitude, longitude: longitude),
+          let sunset = calculator.sunset, let sunrise = calculator.sunrise else {
+        return nil
+    }
+    return (localSeconds(sunset), localSeconds(sunrise))
 }
 
 private enum PreparedAutomaticThemeSwitchTrigger {
@@ -481,18 +496,16 @@ private struct AutomaticThemeSwitchParameters {
                 case .explicitNone:
                     trigger = .explicitNone
                 case let .timeBased(setting):
-                    let fromValue: Int32
-                    let toValue: Int32
                     switch setting {
                         case let .automatic(latitude, longitude, _):
-                            let calculator = EDSunriseSet(date: Date(), timezone: TimeZone.current, latitude: latitude, longitude: longitude)!
-                            fromValue = roundTimeToDay(Int32(calculator.sunset.timeIntervalSince1970))
-                            toValue = roundTimeToDay(Int32(calculator.sunrise.timeIntervalSince1970))
+                            if let times = localNightSchedule(latitude: latitude, longitude: longitude) {
+                                trigger = .time(fromSeconds: times.start, toSeconds: times.end)
+                            } else {
+                                trigger = .system
+                            }
                         case let .manual(fromSeconds, toSeconds):
-                            fromValue = fromSeconds
-                            toValue = toSeconds
+                            trigger = .time(fromSeconds: fromSeconds, toSeconds: toSeconds)
                     }
-                    trigger = .time(fromSeconds: fromValue, toSeconds: toValue)
                 case let .brightness(threshold):
                     trigger = .brightness(threshold: threshold)
             }
@@ -511,12 +524,7 @@ private func automaticThemeShouldSwitchNow(_ parameters: AutomaticThemeSwitchPar
         case .system:
             return systemUserInterfaceStyle == .dark
         case let .time(fromValue, toValue):
-            let roundedTimestamp = roundTimeToDay(Int32(Date().timeIntervalSince1970))
-            if roundedTimestamp >= fromValue || roundedTimestamp <= toValue {
-                return true
-            } else {
-                return false
-            }
+            return nightScheduleContains(localSeconds(Date()), from: fromValue, to: toValue)
         case let .brightness(threshold):
             return mainWindowScreen.brightness <= CGFloat(threshold)
     }
@@ -529,10 +537,18 @@ private func automaticThemeShouldSwitch(_ settings: AutomaticThemeSwitchSetting,
         return .single(false)
     } else {
         return Signal { subscriber in
-            let parameters = AutomaticThemeSwitchParameters(settings: settings)
+            var parameters = AutomaticThemeSwitchParameters(settings: settings)
+            var day = Calendar.current.startOfDay(for: Date())
+            var zone = TimeZone.current
             subscriber.putNext(automaticThemeShouldSwitchNow(parameters, systemUserInterfaceStyle: systemUserInterfaceStyle))
             
             let timer = SwiftSignalKit.Timer(timeout: 1.0, repeat: true, completion: {
+                if case .timeBased(.automatic) = settings.trigger,
+                   zone != TimeZone.current || !Calendar.current.isDateInToday(day) {
+                    day = Calendar.current.startOfDay(for: Date())
+                    zone = TimeZone.current
+                    parameters = AutomaticThemeSwitchParameters(settings: settings)
+                }
                 subscriber.putNext(automaticThemeShouldSwitchNow(parameters, systemUserInterfaceStyle: systemUserInterfaceStyle))
             }, queue: Queue.mainQueue())
             timer.start()

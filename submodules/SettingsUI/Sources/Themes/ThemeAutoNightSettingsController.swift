@@ -13,7 +13,7 @@ import AccountContext
 import DeviceLocationManager
 import Geocoding
 import WallpaperResources
-import Sunrise
+import AlertUI
 import ThemeSettingsThemeItem
 import ChatTimerScreen
 
@@ -239,7 +239,7 @@ private enum ThemeAutoNightSettingsControllerEntry: ItemListNodeEntry {
                     arguments.openTimeBasedManual(.to)
                 })
             case let .brightnessValue(theme, value):
-                return ThemeSettingsBrightnessItem(systemStyle: .glass, theme: theme, value: Int32(value * 100.0), sectionId: self.section, updated: { value in
+                return ThemeSettingsBrightnessItem(systemStyle: .glass, theme: theme, value: Int32((value * 100.0).rounded()), sectionId: self.section, updated: { value in
                     arguments.updateAutomaticBrightness(Double(value) / 100.0)
                 })
             case let .settingInfo(_, text):
@@ -292,13 +292,12 @@ private func themeAutoNightSettingsControllerEntries(theme: PresentationTheme, s
             entries.append(.timeBasedAutomaticLocation(theme, strings.AutoNightTheme_UseSunsetSunrise, automaticLocation))
             switch setting {
                 case let .automatic(latitude, longitude, localizedName):
-                    let calculator = EDSunriseSet(date: Date(), timezone: TimeZone.current, latitude: latitude, longitude: longitude)!
-                    let sunset = roundTimeToDay(Int32(calculator.sunset.timeIntervalSince1970))
-                    let sunrise = roundTimeToDay(Int32(calculator.sunrise.timeIntervalSince1970))
-                    
-                    entries.append(.timeBasedAutomaticLocationValue(theme, strings.AutoNightTheme_UpdateLocation, localizedName))
-                    if sunset != 0 || sunrise != 0 {
-                        entries.append(.settingInfo(theme, strings.AutoNightTheme_LocationHelp(stringForMessageTimestamp(timestamp: sunset, dateTimeFormat: dateTimeFormat, local: false), stringForMessageTimestamp(timestamp: sunrise, dateTimeFormat: dateTimeFormat, local: false)).string))
+                    let pending = latitude.isZero && longitude.isZero
+                    entries.append(.timeBasedAutomaticLocationValue(theme, strings.AutoNightTheme_UpdateLocation, pending ? "…" : localizedName))
+                    if !pending, let times = localNightSchedule(latitude: latitude, longitude: longitude) {
+                        let start = stringForMessageTimestamp(timestamp: times.start, dateTimeFormat: dateTimeFormat, local: false)
+                        let end = stringForMessageTimestamp(timestamp: times.end, dateTimeFormat: dateTimeFormat, local: false)
+                        entries.append(.settingInfo(theme, strings.AutoNightTheme_LocationHelp(start, end).string))
                     }
                 case let .manual(fromSeconds, toSeconds):
                     entries.append(.timeBasedManualFrom(theme, strings.AutoNightTheme_ScheduledFrom, stringForMessageTimestamp(timestamp: fromSeconds, dateTimeFormat: dateTimeFormat, local: false)))
@@ -307,7 +306,7 @@ private func themeAutoNightSettingsControllerEntries(theme: PresentationTheme, s
         case let .brightness(threshold):
             entries.append(.settingsHeader(theme, strings.AutoNightTheme_AutomaticSection))
             entries.append(.brightnessValue(theme, threshold))
-            entries.append(.settingInfo(theme, strings.AutoNightTheme_AutomaticHelp("\(Int(threshold * 100.0))").string.replacingOccurrences(of: "%%", with: "%")))
+            entries.append(.settingInfo(theme, strings.AutoNightTheme_AutomaticHelp("\(Int((threshold * 100.0).rounded()))").string.replacingOccurrences(of: "%%", with: "%")))
     }
     
     switch switchSetting.trigger {
@@ -328,13 +327,6 @@ private func themeAutoNightSettingsControllerEntries(theme: PresentationTheme, s
     }
     
     return entries
-}
-
-private func roundTimeToDay(_ timestamp: Int32) -> Int32 {
-    let calendar = Calendar.current
-    let offset = 0
-    let components = calendar.dateComponents([.hour, .minute, .second], from: Date(timeIntervalSince1970: Double(timestamp + Int32(offset))))
-    return Int32(components.hour! * 60 * 60 + components.minute! * 60 + components.second!)
 }
 
 private func areSettingsValid(_ settings: AutomaticThemeSwitchSetting) -> Bool {
@@ -386,7 +378,11 @@ public func themeAutoNightSettingsController(context: AccountContext) -> ViewCon
     
     let forceUpdateLocation: () -> Void = {
         let locationCoordinates = Signal<(Double, Double), NoError> { subscriber in
-            return context.sharedContext.locationManager!.push(mode: DeviceLocationMode.preciseForeground, updated: { location, _ in
+            guard let manager = context.sharedContext.locationManager else {
+                subscriber.putCompletion()
+                return EmptyDisposable
+            }
+            return manager.push(mode: DeviceLocationMode.preciseForeground, updated: { location, _ in
                 subscriber.putNext((location.coordinate.latitude, location.coordinate.longitude))
                 subscriber.putCompletion()
             })
@@ -399,13 +395,26 @@ public func themeAutoNightSettingsController(context: AccountContext) -> ViewCon
             }
         }
         
-        let disposable = (geocodedLocation
+        let result: Signal<(Double, Double, String)?, NoError> = geocodedLocation
+        |> map { Optional($0) }
+        |> then(.single(nil))
         |> take(1)
+        |> timeout(15.0, queue: .mainQueue(), alternate: .single(nil))
+        let disposable = (result
         |> deliverOnMainQueue).start(next: { location in
             updateSettings { settings in
                 var settings = settings
                 if case let .timeBased(setting) = settings.trigger, case .automatic = setting {
-                    settings.trigger = .timeBased(setting: .automatic(latitude: location.0, longitude: location.1, localizedName: location.2))
+                    if let location, (!location.0.isZero || !location.1.isZero),
+                       localNightSchedule(latitude: location.0, longitude: location.1) != nil {
+                        settings.trigger = .timeBased(setting: .automatic(latitude: location.0, longitude: location.1, localizedName: location.2))
+                    } else {
+                        if !areSettingsValid(settings) {
+                            settings.trigger = .timeBased(setting: .manual(fromSeconds: 22 * 3600, toSeconds: 9 * 3600))
+                        }
+                        let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
+                        presentControllerImpl?(textAlertController(context: context, title: strings.AutoNightTheme_UpdateLocation, text: strings.Login_UnknownError, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]))
+                    }
                 }
                 return settings
             }

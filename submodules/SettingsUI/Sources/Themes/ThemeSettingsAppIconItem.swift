@@ -262,12 +262,8 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
             let nodeSize = CGSize(width: 74.0, height: 102.0)
             let sideInset: CGFloat = 8.0
             let availableWidth = params.width - sideInset * 2.0 - params.leftInset - params.rightInset
-            let columnCount: Int
-            if UIDevice.current.userInterfaceIdiom == .pad && availableWidth >= nodeSize.width * 5.0 + 4.0 * 8.0 {
-                columnCount = 5
-            } else {
-                columnCount = 4
-            }
+            let maxColumns = UIDevice.current.userInterfaceIdiom == .pad ? 5 : 4
+            let columnCount = max(1, min(maxColumns, Int((max(0.0, availableWidth) + 8.0) / (nodeSize.width + 8.0))))
             let height: CGFloat = nodeSize.height * ceil(CGFloat(item.icons.count) / CGFloat(columnCount)) + 12.0
             
             contentSize = CGSize(width: params.width, height: height)
@@ -356,16 +352,16 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                     
                     strongSelf.containerNode.frame = CGRect(origin: CGPoint(x: params.leftInset, y: 2.0), size: CGSize(width: layoutSize.width - params.leftInset - params.rightInset, height: layoutSize.height))
                     
-                    let spacing: CGFloat = floorToScreenPixels((availableWidth - nodeSize.width * CGFloat(columnCount)) / CGFloat(columnCount - 1))
+                    let spacing: CGFloat = columnCount == 1 ? 0.0 : floorToScreenPixels((availableWidth - nodeSize.width * CGFloat(columnCount)) / CGFloat(columnCount - 1))
                     let verticalSpacing: CGFloat = 0.0
                     
-                    var x: CGFloat = sideInset
+                    var x: CGFloat = columnCount == 1 ? sideInset + max(0.0, (availableWidth - nodeSize.width) / 2.0) : sideInset
                     var y: CGFloat = 0.0
                     
                     var i = 0
                     for icon in item.icons {
                         if i > 0 && i % columnCount == 0 {
-                            x = sideInset
+                            if columnCount > 1 { x = sideInset }
                             y += nodeSize.height + verticalSpacing
                         }
                         let nodeFrame = CGRect(x: x, y: y, width: nodeSize.width, height: nodeSize.height)
@@ -381,7 +377,9 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                         }
                         imageNode.lockNode.image = strongSelf.lockImage
                         
-                        if let image = UIImage(named: icon.imageName, in: getAppBundle(), compatibleWith: nil) {
+                        let image = UIImage(named: icon.imageName, in: getAppBundle(), compatibleWith: nil)
+                        imageNode.isHidden = image == nil
+                        if let image {
                             let selected = icon.name == item.currentIconName
 
                             var name = "Icon"
@@ -401,7 +399,7 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                                 case "BlackFilledIcon":
                                     name = item.strings.Appearance_AppIconFilledX
                                     bordered = false
-                                case "WhiteFilled":
+                                case "WhiteFilledIcon":
                                     name = "⍺ White"
                                 case "New1":
                                     name = item.strings.Appearance_AppIconNew1
@@ -425,6 +423,9 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                         imageNode.frame = nodeFrame
                         
                         i += 1
+                    }
+                    while strongSelf.nodes.count > i {
+                        strongSelf.nodes.removeLast().removeFromSupernode()
                     }
                 }
             })
